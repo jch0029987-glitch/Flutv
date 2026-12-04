@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/app_service.dart';
 import '../../services/app_update_service.dart';
@@ -15,14 +16,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const String _currentVersion = '1.0.0+1';
-
   final AppService _appService = AppService();
   final AppUpdateService _updateService = AppUpdateService();
 
   List<AppInfo> _apps = [];
   bool _isLoading = true;
   String? _wallpaperPath;
+  String _currentVersion = '';
 
   // Focus node specifically for the settings button to ensure reliable TV remote interaction
   final FocusNode _settingsFocusNode = FocusNode();
@@ -31,10 +31,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadData();
-    _updateService.checkForUpdates(_currentVersion);
+    _initVersionAndUpdates();
+  }
+
+  Future<void> _initVersionAndUpdates() async {
+    final info = await PackageInfo.fromPlatform();
+    final String detectedVersion = info.buildNumber.isNotEmpty
+        ? '${info.version}+${info.buildNumber}'
+        : info.version;
+
+    if (!mounted) return;
+    setState(() {
+      _currentVersion = detectedVersion;
+    });
+
+    await _updateService.checkForUpdates(_currentVersion);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && _currentVersion.isNotEmpty) {
         WhatsNewDialog.showIfUpdated(context, _currentVersion);
       }
     });
@@ -303,25 +317,39 @@ class WhatsNewDialog {
   static const String _pendingTitleKey = 'pending_whats_new_title';
   static const String _pendingNotesKey = 'pending_whats_new_notes';
 
+  static String _normalizeVersion(String raw) {
+    var v = raw.trim();
+    if (v.startsWith('v') || v.startsWith('V')) {
+      v = v.substring(1);
+    }
+    final plusIndex = v.indexOf('+');
+    if (plusIndex != -1) {
+      v = v.substring(0, plusIndex);
+    }
+    return v.trim();
+  }
+
   static Future<void> showIfUpdated(
     BuildContext context,
     String currentVersion,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    final normalizedCurrent =
-        currentVersion.startsWith('v') ? currentVersion : 'v$currentVersion';
-
-    final shownVersion = prefs.getString(_shownVersionKey) ?? '';
-    final pendingVersion = prefs.getString(_pendingVersionKey) ?? '';
-    final title =
-        prefs.getString(_pendingTitleKey) ?? "What's New ($normalizedCurrent)";
+    final normalizedCurrent = _normalizeVersion(currentVersion);
+    final normalizedShown =
+        _normalizeVersion(prefs.getString(_shownVersionKey) ?? '');
+    final normalizedPending =
+        _normalizeVersion(prefs.getString(_pendingVersionKey) ?? '');
+    final title = prefs.getString(_pendingTitleKey) ??
+        "What's New (v$normalizedCurrent)";
     final notes = prefs.getString(_pendingNotesKey) ?? '';
 
-    if (shownVersion == normalizedCurrent || notes.trim().isEmpty) {
+    if (normalizedCurrent.isEmpty ||
+        normalizedShown == normalizedCurrent ||
+        notes.trim().isEmpty) {
       return;
     }
 
-    if (pendingVersion.isNotEmpty && pendingVersion != normalizedCurrent) {
+    if (normalizedPending.isNotEmpty && normalizedPending != normalizedCurrent) {
       return;
     }
 
@@ -337,7 +365,7 @@ class WhatsNewDialog {
         return AlertDialog(
           backgroundColor: const Color(0xFF1A1D24),
           title: Text(
-            title.isNotEmpty ? title : "What's New in $normalizedCurrent",
+            title.isNotEmpty ? title : "What's New in v$normalizedCurrent",
             style: const TextStyle(color: Colors.white),
           ),
           content: SizedBox(

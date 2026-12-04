@@ -45,23 +45,51 @@ jobs:
           storeFile=upload-keystore.jks
           EOF
 
+      - name: Generate Version and Update pubspec.yaml
+        id: version
+        run: |
+          BUILD_NUM="${{ github.run_number }}"
+          VERSION_NAME="1.0.${BUILD_NUM}"
+          TAG_NAME="v${VERSION_NAME}"
+
+          python3 - <<EOF
+          import re
+          from pathlib import Path
+
+          pubspec = Path("pubspec.yaml")
+          text = pubspec.read_text(encoding="utf-8")
+          new_version_line = f"version: ${VERSION_NAME}+${BUILD_NUM}"
+          updated, count = re.subn(
+              r"^version:\s*.*$",
+              new_version_line,
+              text,
+              count=1,
+              flags=re.M,
+          )
+          if count == 0:
+              raise RuntimeError("Could not find version: line in pubspec.yaml")
+          pubspec.write_text(updated, encoding="utf-8")
+          print(f"Set {new_version_line}")
+          EOF
+
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+
       - name: Install Dependencies
         run: flutter pub get
 
       - name: Build Target APK (ARMv7)
-        run: flutter build apk --release --target-platform android-arm
-
-      - name: Generate Version Tag
-        id: version
         run: |
-          VERSION="v1.0.${{ github.run_number }}"
-          echo "tag=$VERSION" >> $GITHUB_OUTPUT
-          echo "Generated version: $VERSION"
+          flutter build apk --release \
+            --target-platform android-arm \
+            --build-name="${{ steps.version.outputs.version_name }}" \
+            --build-number="${{ steps.version.outputs.build_number }}"
 
       - name: Generate Release Notes
         id: notes
         run: |
-          PREV_TAG=$(git tag --sort=-v:refname | head -n 1 || true)
+          PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${{ steps.version.outputs.tag }}$" | head -n 1 || true)
           if [ -n "$PREV_TAG" ]; then
             NOTES=$(git log --pretty=format:"- %s" "${PREV_TAG}..HEAD")
           else
@@ -84,8 +112,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.io"
-          git tag ${{ steps.version.outputs.tag }}
-          git push origin ${{ steps.version.outputs.tag }}
+          git tag "${{ steps.version.outputs.tag }}"
+          git push origin "${{ steps.version.outputs.tag }}"
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
