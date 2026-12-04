@@ -21,6 +21,10 @@ class AppUpdateService {
   static const String _cacheTimeMsKey = 'github_release_last_check_ms';
   static const int _cacheTtlMs = 30 * 60 * 1000; // 30 minutes
 
+  static const String _pendingVersionKey = 'pending_whats_new_version';
+  static const String _pendingTitleKey = 'pending_whats_new_title';
+  static const String _pendingNotesKey = 'pending_whats_new_notes';
+
   Future<void> checkForUpdates(
     String currentVersion, {
     UpdateProgressCallback? onProgress,
@@ -134,6 +138,11 @@ class AppUpdateService {
         : (fromCache ? ' (cached)' : '');
 
     if (latestTag.isNotEmpty && latestTag != 'v$currentVersion') {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_pendingVersionKey, latestTag);
+      await prefs.setString(_pendingTitleKey, releaseTitle);
+      await prefs.setString(_pendingNotesKey, releaseNotes);
+
       onProgress?.call(
         0.0,
         'New version found ($latestTag)$suffix. Preparing download...',

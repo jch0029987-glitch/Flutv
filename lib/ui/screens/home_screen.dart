@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/app_service.dart';
 import '../../services/app_update_service.dart';
-import '../../services/web_server_service.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -16,14 +15,15 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const String _currentVersion = '1.0.0+1';
+
   final AppService _appService = AppService();
   final AppUpdateService _updateService = AppUpdateService();
-  final WebServerService _webServerService = WebServerService();
-  
+
   List<AppInfo> _apps = [];
   bool _isLoading = true;
   String? _wallpaperPath;
-  
+
   // Focus node specifically for the settings button to ensure reliable TV remote interaction
   final FocusNode _settingsFocusNode = FocusNode();
 
@@ -31,8 +31,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadData();
-    _updateService.checkForUpdates('1.0.0+1');
-    _webServerService.startServer();
+    _updateService.checkForUpdates(_currentVersion);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        WhatsNewDialog.showIfUpdated(context, _currentVersion);
+      }
+    });
   }
 
   @override
@@ -43,20 +48,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _wallpaperPath = prefs.getString('custom_wallpaper');
     });
 
     try {
       final apps = await _appService.getInstalledApps().timeout(
-        const Duration(seconds: 4),
-        onTimeout: () => [],
-      );
+            const Duration(seconds: 4),
+            onTimeout: () => [],
+          );
+      if (!mounted) return;
       setState(() {
         _apps = apps;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _apps = [];
         _isLoading = false;
@@ -81,14 +89,24 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_wallpaperPath != null && _wallpaperPath!.isNotEmpty)
             Positioned.fill(
               child: _wallpaperPath!.startsWith('http')
-                  ? Image.network(_wallpaperPath!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFF121212)))
-                  : Image.file(File(_wallpaperPath!), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: const Color(0xFF121212))),
+                  ? Image.network(
+                      _wallpaperPath!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          Container(color: const Color(0xFF121212)),
+                    )
+                  : Image.file(
+                      File(_wallpaperPath!),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          Container(color: const Color(0xFF121212)),
+                    ),
             )
           else
             Positioned.fill(
               child: Container(color: const Color(0xFF121212)),
             ),
-          
+
           // Dark Gradient Overlay
           Positioned.fill(
             child: Container(
@@ -96,7 +114,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Colors.black.withOpacity(0.6), Colors.black.withOpacity(0.9)],
+                  colors: [
+                    Colors.black.withOpacity(0.6),
+                    Colors.black.withOpacity(0.9),
+                  ],
                 ),
               ),
             ),
@@ -126,8 +147,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       onKeyEvent: (node, event) {
                         if (event is KeyDownEvent &&
                             (event.logicalKey == LogicalKeyboardKey.select ||
-                             event.logicalKey == LogicalKeyboardKey.enter ||
-                             event.logicalKey == LogicalKeyboardKey.space)) {
+                                event.logicalKey == LogicalKeyboardKey.enter ||
+                                event.logicalKey == LogicalKeyboardKey.space)) {
                           _openSettings(context);
                           return KeyEventResult.handled;
                         }
@@ -146,7 +167,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 color: isFocused ? Colors.blue : Colors.white24,
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: isFocused ? Colors.white : Colors.transparent,
+                                  color:
+                                      isFocused ? Colors.white : Colors.transparent,
                                   width: 2.0,
                                 ),
                                 boxShadow: isFocused
@@ -159,7 +181,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ]
                                     : [],
                               ),
-                              child: const Icon(Icons.settings, color: Colors.white, size: 28),
+                              child: const Icon(
+                                Icons.settings,
+                                color: Colors.white,
+                                size: 28,
+                              ),
                             ),
                           );
                         },
@@ -168,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 24),
-                
+
                 // App Grid Area
                 Expanded(
                   child: _isLoading
@@ -177,11 +203,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           ? const Center(
                               child: Text(
                                 'No apps found',
-                                style: TextStyle(fontSize: 18, color: Colors.white60),
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  color: Colors.white60,
+                                ),
                               ),
                             )
                           : GridView.builder(
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: 5,
                                 childAspectRatio: 16 / 9,
                                 crossAxisSpacing: 20,
@@ -190,22 +220,30 @@ class _HomeScreenState extends State<HomeScreen> {
                               itemCount: _apps.length,
                               itemBuilder: (context, index) {
                                 final app = _apps[index];
-                                final decodedBytes = base64Decode(app.graphicBase64);
+                                final decodedBytes =
+                                    base64Decode(app.graphicBase64);
 
                                 return Focus(
                                   child: Builder(
                                     builder: (BuildContext context) {
-                                      final bool isFocused = Focus.of(context).hasFocus;
+                                      final bool isFocused =
+                                          Focus.of(context).hasFocus;
                                       return InkWell(
-                                        onTap: () => _appService.launchApp(app.packageName),
+                                        onTap: () => _appService
+                                            .launchApp(app.packageName),
                                         borderRadius: BorderRadius.circular(12),
                                         child: AnimatedContainer(
-                                          duration: const Duration(milliseconds: 200),
+                                          duration:
+                                              const Duration(milliseconds: 200),
                                           decoration: BoxDecoration(
-                                            color: const Color(0xFF222222).withOpacity(0.8),
-                                            borderRadius: BorderRadius.circular(12),
+                                            color: const Color(0xFF222222)
+                                                .withOpacity(0.8),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
                                             border: Border.all(
-                                              color: isFocused ? Colors.blue : Colors.transparent,
+                                              color: isFocused
+                                                  ? Colors.blue
+                                                  : Colors.transparent,
                                               width: 3.0,
                                             ),
                                             boxShadow: isFocused
@@ -220,10 +258,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                           ),
                                           padding: const EdgeInsets.all(12.0),
                                           child: Column(
-                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
                                             children: [
                                               Expanded(
-                                                child: Image.memory(decodedBytes),
+                                                child:
+                                                    Image.memory(decodedBytes),
                                               ),
                                               const SizedBox(height: 8),
                                               Text(
@@ -233,7 +273,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 style: TextStyle(
                                                   fontSize: 14,
                                                   color: Colors.white,
-                                                  fontWeight: isFocused ? FontWeight.bold : FontWeight.normal,
+                                                  fontWeight: isFocused
+                                                      ? FontWeight.bold
+                                                      : FontWeight.normal,
                                                 ),
                                               ),
                                             ],
@@ -251,6 +293,76 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class WhatsNewDialog {
+  static const String _shownVersionKey = 'last_whats_new_shown_version';
+  static const String _pendingVersionKey = 'pending_whats_new_version';
+  static const String _pendingTitleKey = 'pending_whats_new_title';
+  static const String _pendingNotesKey = 'pending_whats_new_notes';
+
+  static Future<void> showIfUpdated(
+    BuildContext context,
+    String currentVersion,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final normalizedCurrent =
+        currentVersion.startsWith('v') ? currentVersion : 'v$currentVersion';
+
+    final shownVersion = prefs.getString(_shownVersionKey) ?? '';
+    final pendingVersion = prefs.getString(_pendingVersionKey) ?? '';
+    final title =
+        prefs.getString(_pendingTitleKey) ?? "What's New ($normalizedCurrent)";
+    final notes = prefs.getString(_pendingNotesKey) ?? '';
+
+    if (shownVersion == normalizedCurrent || notes.trim().isEmpty) {
+      return;
+    }
+
+    if (pendingVersion.isNotEmpty && pendingVersion != normalizedCurrent) {
+      return;
+    }
+
+    await prefs.setString(_shownVersionKey, normalizedCurrent);
+    await prefs.remove(_pendingVersionKey);
+
+    if (!context.mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1A1D24),
+          title: Text(
+            title.isNotEmpty ? title : "What's New in $normalizedCurrent",
+            style: const TextStyle(color: Colors.white),
+          ),
+          content: SizedBox(
+            width: 520,
+            height: 320,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                notes,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 14,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              autofocus: true,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Got it'),
+            ),
+          ],
+        );
+      },
     );
   }
 }
