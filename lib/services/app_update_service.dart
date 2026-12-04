@@ -14,7 +14,7 @@ typedef UpdateProgressCallback = void Function(
 
 class AppUpdateService {
   static const String _repoOwner = 'jch0029987-glitch';
-  static const String _repoName = 'flutv';
+  static const String _repoName = 'Flutv';
 
   static const String _cacheJsonKey = 'github_release_cache_json';
   static const String _cacheEtagKey = 'github_release_etag';
