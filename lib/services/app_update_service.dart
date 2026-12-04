@@ -142,11 +142,14 @@ class AppUpdateService {
       );
 
       final assets = (data['assets'] as List?) ?? [];
-      final apkAsset = assets.cast?>().firstWhere(
-            (asset) =>
-                asset != null && asset['name'].toString().endsWith('.apk'),
-            orElse: () => null,
-          );
+      Map<String, dynamic>? apkAsset;
+      for (final item in assets) {
+        if (item is Map<String, dynamic> &&
+            item['name'].toString().endsWith('.apk')) {
+          apkAsset = item;
+          break;
+        }
+      }
 
       if (apkAsset != null) {
         final String downloadUrl =
