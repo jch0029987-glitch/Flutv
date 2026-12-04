@@ -39,4 +39,17 @@ class AppService {
       // Handle launch error if needed
     }
   }
+
+  Future<bool> uninstallApp(String packageName) async {
+    if (packageName.isEmpty) return false;
+    try {
+      final bool? launched = await _channel.invokeMethod<bool>(
+        'uninstallApp',
+        {'packageName': packageName},
+      );
+      return launched ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
 }

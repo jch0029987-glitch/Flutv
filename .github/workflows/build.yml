@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -56,6 +58,28 @@ jobs:
           echo "tag=$VERSION" >> $GITHUB_OUTPUT
           echo "Generated version: $VERSION"
 
+      - name: Generate Release Notes
+        id: notes
+        run: |
+          PREV_TAG=$(git tag --sort=-v:refname | head -n 1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            NOTES=$(git log --pretty=format:"- %s" "${PREV_TAG}..HEAD")
+          else
+            NOTES=$(git log -n 10 --pretty=format:"- %s")
+          fi
+
+          if [ -z "$NOTES" ]; then
+            NOTES="- Automated signed release build from main (ARMv7)."
+          else
+            NOTES=$(printf "%s\n\nBuild: ARMv7 (%s)" "$NOTES" "${{ steps.version.outputs.tag }}")
+          fi
+
+          {
+            echo "body<<EOF"
+            echo "$NOTES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Create Git Tag
         run: |
           git config user.name "github-actions[bot]"
@@ -68,7 +92,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: 'FluTv Build ${{ steps.version.outputs.tag }}'
-          body: 'Automated signed release build from main (ARMv7).'
+          body: ${{ steps.notes.outputs.body }}
           files: build/app/outputs/flutter-apk/app-release.apk
           prerelease: false
           make_latest: true

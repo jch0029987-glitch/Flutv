@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/app_update_service.dart';
 
@@ -12,8 +13,12 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final AppUpdateService _updateService = AppUpdateService();
   final TextEditingController _wallpaperController = TextEditingController();
+
   bool _isCheckingUpdate = false;
+  double _progress = 0.0;
   String _statusMessage = '';
+  String _releaseTitle = '';
+  String _releaseNotes = '';
 
   @override
   void initState() {
@@ -21,8 +26,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadSettings();
   }
 
+  @override
+  void dispose() {
+    _wallpaperController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _wallpaperController.text = prefs.getString('custom_wallpaper') ?? '';
     });
@@ -31,6 +43,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _saveWallpaper(String path) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('custom_wallpaper', path);
+    if (!mounted) return;
     setState(() {
       _statusMessage = 'Wallpaper saved successfully!';
     });
@@ -39,22 +52,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _manualUpdateCheck() async {
     setState(() {
       _isCheckingUpdate = true;
+      _progress = 0.0;
+      _releaseTitle = '';
+      _releaseNotes = '';
       _statusMessage = 'Checking for updates...';
     });
 
     try {
-      // Corrected to call checkForUpdates with the progress callback
-      await _updateService.checkForUpdates('1.0.0+1', onProgress: (progress, statusText) {
-        if (!mounted) return;
-        setState(() {
-          int percent = (progress * 100).toInt();
-          _statusMessage = percent > 0 ? '$statusText ($percent%)' : statusText;
-        });
-      });
-
-      setState(() {
-        _statusMessage = 'Update process completed.';
-      });
+      await _updateService.checkForUpdates(
+        '1.0.0+1',
+        onProgress: (progress, statusText, {releaseTitle, releaseNotes}) {
+          if (!mounted) return;
+          setState(() {
+            _progress = progress.clamp(0.0, 1.0);
+            final int percent = (_progress * 100).toInt();
+            _statusMessage =
+                percent > 0 && _progress < 1.0 ? '$statusText ($percent%)' : statusText;
+            if (releaseTitle != null && releaseTitle.isNotEmpty) {
+              _releaseTitle = releaseTitle;
+            }
+            if (releaseNotes != null && releaseNotes.isNotEmpty) {
+              _releaseNotes = releaseNotes;
+            }
+          });
+        },
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -71,25 +93,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final double? indicatorValue =
+        (_progress > 0.0 && _progress < 1.0) ? _progress : null;
+
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: const Text('Launcher Settings', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+        title: const Text(
+          'Launcher Settings',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+        ),
       ),
       body: Padding(
         padding: const EdgeInsets.all(40.0),
         child: ListView(
           children: [
-            const Text('System & Updates', style: TextStyle(color: Colors.blueAccent, fontSize: 18, fontWeight: FontWeight.bold)),
+            const Text(
+              'System & Updates',
+              style: TextStyle(
+                color: Colors.blueAccent,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             const SizedBox(height: 12),
             _buildTvButton(
-              label: _isCheckingUpdate ? 'Processing Update...' : 'Check for GitHub Updates',
+              label: _isCheckingUpdate
+                  ? 'Processing Update...'
+                  : 'Check for GitHub Updates',
               onPressed: _isCheckingUpdate ? null : _manualUpdateCheck,
             ),
             const SizedBox(height: 30),
-            const Text('Custom Background', style: TextStyle(color: Colors.blueAccent, fontSize: 18, fontWeight: FontWeight.bold)),
+            const Text(
+              'Custom Background',
+              style: TextStyle(
+                color: Colors.blueAccent,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _wallpaperController,
@@ -99,7 +143,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 hintStyle: const TextStyle(color: Colors.white54),
                 filled: true,
                 fillColor: const Color(0xFF222222),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -108,6 +155,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: () => _saveWallpaper(_wallpaperController.text.trim()),
             ),
             const SizedBox(height: 30),
+            if (_releaseNotes.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1C1C1C),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_releaseTitle.isNotEmpty) ...[
+                      Text(
+                        _releaseTitle,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    Text(
+                      _releaseNotes,
+                      maxLines: 10,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
             if (_statusMessage.isNotEmpty)
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -118,9 +202,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   if (_isCheckingUpdate) ...[
                     const SizedBox(height: 12),
-                    const LinearProgressIndicator(
+                    LinearProgressIndicator(
+                      value: indicatorValue,
                       backgroundColor: Colors.white24,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.blueAccent),
+                      valueColor:
+                          const AlwaysStoppedAnimation<Color>(Colors.blueAccent),
                     ),
                   ],
                 ],
@@ -131,8 +217,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildTvButton({required String label, required VoidCallback? onPressed}) {
+  Widget _buildTvButton({
+    required String label,
+    required VoidCallback? onPressed,
+  }) {
     return Focus(
+      onKeyEvent: (node, event) {
+        if (onPressed != null &&
+            event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.select ||
+                event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.space)) {
+          onPressed();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
       child: Builder(
         builder: (context) {
           final bool isFocused = Focus.of(context).hasFocus;
@@ -145,13 +245,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               decoration: BoxDecoration(
                 color: isFocused ? Colors.blue : const Color(0xFF222222),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: isFocused ? Colors.white : Colors.transparent, width: 2),
+                border: Border.all(
+                  color: isFocused ? Colors.white : Colors.transparent,
+                  width: 2,
+                ),
               ),
               child: Center(
                 child: Text(
                   label,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: onPressed == null ? Colors.white54 : Colors.white,
                     fontSize: 16,
                     fontWeight: isFocused ? FontWeight.bold : FontWeight.normal,
                   ),
