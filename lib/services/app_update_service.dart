@@ -25,6 +25,18 @@ class AppUpdateService {
   static const String _pendingTitleKey = 'pending_whats_new_title';
   static const String _pendingNotesKey = 'pending_whats_new_notes';
 
+  static String _normalizeVersion(String raw) {
+    var v = raw.trim();
+    if (v.startsWith('v') || v.startsWith('V')) {
+      v = v.substring(1);
+    }
+    final plusIndex = v.indexOf('+');
+    if (plusIndex != -1) {
+      v = v.substring(0, plusIndex);
+    }
+    return v.trim();
+  }
+
   Future<void> checkForUpdates(
     String currentVersion, {
     UpdateProgressCallback? onProgress,
@@ -137,7 +149,10 @@ class AppUpdateService {
         ? ' (cached due to rate limit)'
         : (fromCache ? ' (cached)' : '');
 
-    if (latestTag.isNotEmpty && latestTag != 'v$currentVersion') {
+    final String normalizedLatest = _normalizeVersion(latestTag);
+    final String normalizedCurrent = _normalizeVersion(currentVersion);
+
+    if (normalizedLatest.isNotEmpty && normalizedLatest != normalizedCurrent) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_pendingVersionKey, latestTag);
       await prefs.setString(_pendingTitleKey, releaseTitle);

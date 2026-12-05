@@ -45,13 +45,13 @@ class _HomeScreenState extends State<HomeScreen> {
       _currentVersion = detectedVersion;
     });
 
-    await _updateService.checkForUpdates(_currentVersion);
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _currentVersion.isNotEmpty) {
         WhatsNewDialog.showIfUpdated(context, _currentVersion);
       }
     });
+
+    await _updateService.checkForUpdates(_currentVersion);
   }
 
   @override
