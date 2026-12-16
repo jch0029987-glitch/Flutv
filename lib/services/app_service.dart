@@ -25,8 +25,10 @@ class AppService {
 
   Future<List<AppInfo>> getInstalledApps() async {
     try {
-      final List<dynamic> result = await _channel.invokeMethod('getInstalledApps');
-      return result.map((app) => AppInfo.fromMap(app)).toList();
+      final List<dynamic>? result =
+          await _channel.invokeMethod<List<dynamic>>('getInstalledApps');
+      if (result == null) return [];
+      return result.map((app) => AppInfo.fromMap(app as Map)).toList();
     } on PlatformException catch (_) {
       return [];
     }
@@ -48,6 +50,23 @@ class AppService {
         {'packageName': packageName},
       );
       return launched ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> viewUrl(String url, {String? mimeType}) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    try {
+      final bool? opened = await _channel.invokeMethod<bool>(
+        'viewUrl',
+        {
+          'url': trimmed,
+          if (mimeType != null && mimeType.isNotEmpty) 'mimeType': mimeType,
+        },
+      );
+      return opened ?? false;
     } on PlatformException catch (_) {
       return false;
     }

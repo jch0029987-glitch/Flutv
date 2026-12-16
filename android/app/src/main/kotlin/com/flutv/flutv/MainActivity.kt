@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -13,7 +14,6 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 
 class MainActivity: FlutterActivity() {
-    // Match the exact channel name defined in app_service.dart
     private val CHANNEL = "com.flutv.flutv/apps"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -34,6 +34,16 @@ class MainActivity: FlutterActivity() {
                         result.error("INVALID_PACKAGE", "Package name was null", null)
                     }
                 }
+                "viewUrl" -> {
+                    val url = call.argument<String>("url")?.trim().orEmpty()
+                    val mimeType = call.argument<String>("mimeType")?.trim().orEmpty()
+                    if (url.isEmpty()) {
+                        result.error("INVALID_URL", "URL was null or empty", null)
+                    } else {
+                        val opened = openUrlIntent(url, mimeType)
+                        result.success(opened)
+                    }
+                }
                 else -> {
                     result.notImplemented()
                 }
@@ -41,19 +51,18 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    private fun fetchInstalledApps(): List<Map<String, Any>> {
+    private fun fetchInstalledApps(): List> {
         val pm: PackageManager = packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
-        
+
         val resolveInfos = pm.queryIntentActivities(intent, 0)
-        val appList = mutableListOf<Map<String, Any>>()
+        val appList = mutableListOf>()
 
         for (resolveInfo in resolveInfos) {
             val packageName = resolveInfo.activityInfo.packageName
-            
-            // Skip self
+
             if (packageName == context.packageName) continue
 
             val appName = resolveInfo.loadLabel(pm).toString()
@@ -63,7 +72,7 @@ class MainActivity: FlutterActivity() {
             val appMap = mapOf(
                 "name" to appName,
                 "packageName" to packageName,
-                "graphicBase64" to base64Graphic // Match the key expected by AppInfo.fromMap
+                "graphicBase64" to base64Graphic
             )
             appList.add(appMap)
         }
@@ -78,6 +87,24 @@ class MainActivity: FlutterActivity() {
             context.startActivity(intent)
             true
         } else {
+            false
+        }
+    }
+
+    private fun openUrlIntent(url: String, mimeType: String): Boolean {
+        return try {
+            val uri = Uri.parse(url)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                if (mimeType.isNotEmpty()) {
+                    setDataAndType(uri, mimeType)
+                } else {
+                    data = uri
+                }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
             false
         }
     }

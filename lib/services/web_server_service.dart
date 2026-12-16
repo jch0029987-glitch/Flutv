@@ -9,6 +9,7 @@ import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_router/shelf_router.dart';
 import 'app_service.dart';
 import 'app_update_service.dart';
+import 'casting_service.dart';
 
 class WebServerService {
   HttpServer? _server;
@@ -16,12 +17,15 @@ class WebServerService {
 
   final AppService _appService;
   final AppUpdateService _updateService;
+  final CastingService _castingService;
 
   WebServerService({
     AppService? appService,
     AppUpdateService? updateService,
+    CastingService? castingService,
   })  : _appService = appService ?? AppService(),
-        _updateService = updateService ?? AppUpdateService();
+        _updateService = updateService ?? AppUpdateService(),
+        _castingService = castingService ?? CastingService();
 
   static const String _repoOwner = 'jch0029987-glitch';
   static const String _repoName = 'Flutv';
@@ -85,6 +89,7 @@ class WebServerService {
         'hasCachedWebUi': hasIndex,
         'customWallpaper': prefs.getString('custom_wallpaper') ?? '',
         'remoteText': prefs.getString('remote_clipboard_text') ?? '',
+        'lastCast': await _castingService.getLastCast(),
       });
     });
 
@@ -170,6 +175,35 @@ class WebServerService {
       } catch (e) {
         return Response.badRequest(body: 'Invalid text request: $e');
       }
+    });
+
+    router.post('/api/cast', (Request request) async {
+      try {
+        final body = await _parseBodyMap(request);
+        final castUrl = (body['url'] ?? '').toString().trim();
+        final castType = (body['type'] ?? 'url').toString().trim();
+
+        final result = await _castingService.castMedia(
+          url: castUrl,
+          type: castType,
+        );
+
+        if (result['ok'] != true) {
+          return _json(result, statusCode: 400);
+        }
+
+        return _json(result);
+      } catch (e) {
+        return _json(
+          {'ok': false, 'error': 'Cast failed: $e'},
+          statusCode: 500,
+        );
+      }
+    });
+
+    router.get('/api/cast/history', (Request request) async {
+      final history = await _castingService.getHistory();
+      return _json({'ok': true, 'history': history});
     });
 
     router.post('/api/update-check', (Request request) async {
@@ -313,7 +347,16 @@ class WebServerService {
     <button onclick="manualUpdate()">Manual Update Check (Skip 30m Cache)</button>
     <button onclick="refreshStatus()">Refresh Status</button>
     <button onclick="loadApps()">Load Apps</button>
+    <button onclick="loadCastHistory()">Cast History</button>
   </div>
+
+  <form id="castForm">
+    <label for="castUrl">Cast Video / Stream / Image URL</label>
+    <input id="castUrl" name="castUrl" type="text" placeholder="https://...mp4 or stream URL" />
+    <label for="castType">Cast Type</label>
+    <input id="castType" name="castType" type="text" value="video" placeholder="video, image, or url" />
+    <button type="submit">Cast to TV</button>
+  </form>
 
   <form id="wpForm">
     <label for="url">Custom Wallpaper URL or Path</label>
@@ -338,6 +381,11 @@ class WebServerService {
 
     async function refreshStatus() {
       const res = await fetch('/api/status');
+      show(await res.json());
+    }
+
+    async function loadCastHistory() {
+      const res = await fetch('/api/cast/history');
       show(await res.json());
     }
 
@@ -369,6 +417,19 @@ class WebServerService {
       });
       show(await res.json());
     }
+
+    document.getElementById('castForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/cast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: document.getElementById('castUrl').value,
+          type: document.getElementById('castType').value || 'url'
+        })
+      });
+      show(await res.json());
+    });
 
     document.getElementById('wpForm').addEventListener('submit', async (e) => {
       e.preventDefault();
