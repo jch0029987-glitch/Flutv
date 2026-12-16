@@ -24,7 +24,7 @@ class WebServerService {
         _updateService = updateService ?? AppUpdateService();
 
   static const String _repoOwner = 'jch0029987-glitch';
-  static const String _repoName = 'flutv';
+  static const String _repoName = 'Flutv';
   static const String _branch = 'main';
   static const int _defaultPort = 8080;
 
@@ -108,15 +108,40 @@ class WebServerService {
         final body = await _parseBodyMap(request);
         final packageName = (body['packageName'] ?? '').toString().trim();
         if (packageName.isEmpty) {
-          return _json({'ok': false, 'error': 'packageName is required'},
-              statusCode: 400);
+          return _json(
+            {'ok': false, 'error': 'packageName is required'},
+            statusCode: 400,
+          );
         }
 
         await _appService.launchApp(packageName);
         return _json({'ok': true, 'launched': packageName});
       } catch (e) {
-        return _json({'ok': false, 'error': 'Launch failed: $e'},
-            statusCode: 500);
+        return _json(
+          {'ok': false, 'error': 'Launch failed: $e'},
+          statusCode: 500,
+        );
+      }
+    });
+
+    router.post('/api/uninstall', (Request request) async {
+      try {
+        final body = await _parseBodyMap(request);
+        final packageName = (body['packageName'] ?? '').toString().trim();
+        if (packageName.isEmpty) {
+          return _json(
+            {'ok': false, 'error': 'packageName is required'},
+            statusCode: 400,
+          );
+        }
+
+        final launched = await _appService.uninstallApp(packageName);
+        return _json({'ok': launched, 'packageName': packageName});
+      } catch (e) {
+        return _json(
+          {'ok': false, 'error': 'Uninstall failed: $e'},
+          statusCode: 500,
+        );
       }
     });
 
@@ -148,13 +173,17 @@ class WebServerService {
     });
 
     router.post('/api/update-check', (Request request) async {
-      final version = await _getCurrentVersionString();
+      final body = await _parseBodyMap(request);
+      final overrideVersion = (body['currentVersion'] ?? '').toString().trim();
+      final version = overrideVersion.isNotEmpty
+          ? overrideVersion
+          : await _getCurrentVersionString();
+
       if (version.isEmpty) {
         return _json(
           {
             'ok': false,
-            'error':
-                'Could not detect installed app version. Pass currentVersion in /api/update-check.',
+            'error': 'Could not detect currentVersion.',
           },
           statusCode: 400,
         );
