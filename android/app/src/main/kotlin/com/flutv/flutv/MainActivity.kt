@@ -51,14 +51,14 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    private fun fetchInstalledApps() = run {
+    private fun fetchInstalledApps(): List> {
         val pm: PackageManager = packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
 
         val resolveInfos = pm.queryIntentActivities(intent, 0)
-        val appList = mutableListOf>()
+        val appList = ArrayList>()
 
         for (resolveInfo in resolveInfos) {
             val packageName = resolveInfo.activityInfo.packageName
@@ -77,7 +77,7 @@ class MainActivity: FlutterActivity() {
                 )
             )
         }
-        appList
+        return appList
     }
 
     private fun launchApplication(packageName: String): Boolean {
