@@ -37,6 +37,17 @@ class AppUpdateService {
     return v.trim();
   }
 
+  Future<void> manualUpdateCheck(
+    String currentVersion, {
+    UpdateProgressCallback? onProgress,
+  }) {
+    return checkForUpdates(
+      currentVersion,
+      onProgress: onProgress,
+      forceRefresh: true,
+    );
+  }
+
   Future<void> checkForUpdates(
     String currentVersion, {
     UpdateProgressCallback? onProgress,

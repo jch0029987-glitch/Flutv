@@ -1,15 +1,27 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_router/shelf_router.dart';
+import 'app_service.dart';
+import 'app_update_service.dart';
 
 class WebServerService {
   HttpServer? _server;
   bool _isStarting = false;
+
+  final AppService _appService;
+  final AppUpdateService _updateService;
+
+  WebServerService({
+    AppService? appService,
+    AppUpdateService? updateService,
+  })  : _appService = appService ?? AppService(),
+        _updateService = updateService ?? AppUpdateService();
 
   static const String _repoOwner = 'jch0029987-glitch';
   static const String _repoName = 'flutv';
@@ -18,6 +30,40 @@ class WebServerService {
 
   int? get port => _server?.port;
   bool get isRunning => _server != null;
+
+  Future<String> _getCurrentVersionString() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (info.version.isEmpty) return '';
+      return info.buildNumber.isNotEmpty
+          ? '${info.version}+${info.buildNumber}'
+          : info.version;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future> _parseBodyMap(Request request) async {
+    final payload = await request.readAsString();
+    if (payload.trim().isEmpty) return {};
+
+    final contentType = request.headers['content-type'] ?? '';
+    if (contentType.contains('application/json')) {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map<String, dynamic>) return decoded;
+    }
+
+    final params = Uri.splitQueryString(payload);
+    return Map<String, dynamic>.from(params);
+  }
+
+  Response _json(Object payload, {int statusCode = 200}) {
+    return Response(
+      statusCode,
+      body: jsonEncode(payload),
+      headers: {'Content-Type': 'application/json; charset=utf-8'},
+    );
+  }
 
   Future<void> startServer({int port = _defaultPort}) async {
     if (_server != null || _isStarting) return;
@@ -30,18 +76,117 @@ class WebServerService {
       final dir = await getExternalStorageDirectory();
       final hasIndex =
           dir != null && await File('${dir.path}/www/index.html').exists();
+      final version = await _getCurrentVersionString();
 
-      final payload = jsonEncode({
+      return _json({
         'status': 'ok',
         'port': _server?.port ?? port,
+        'version': version,
         'hasCachedWebUi': hasIndex,
         'customWallpaper': prefs.getString('custom_wallpaper') ?? '',
+        'remoteText': prefs.getString('remote_clipboard_text') ?? '',
       });
+    });
 
-      return Response.ok(
-        payload,
-        headers: {'Content-Type': 'application/json; charset=utf-8'},
+    router.get('/api/apps', (Request request) async {
+      try {
+        final apps = await _appService.getInstalledApps();
+        final list = apps
+            .map((app) => {
+                  'name': app.name,
+                  'packageName': app.packageName,
+                })
+            .toList();
+        return _json({'ok': true, 'apps': list});
+      } catch (e) {
+        return _json({'ok': false, 'error': '$e'}, statusCode: 500);
+      }
+    });
+
+    router.post('/api/launch', (Request request) async {
+      try {
+        final body = await _parseBodyMap(request);
+        final packageName = (body['packageName'] ?? '').toString().trim();
+        if (packageName.isEmpty) {
+          return _json({'ok': false, 'error': 'packageName is required'},
+              statusCode: 400);
+        }
+
+        await _appService.launchApp(packageName);
+        return _json({'ok': true, 'launched': packageName});
+      } catch (e) {
+        return _json({'ok': false, 'error': 'Launch failed: $e'},
+            statusCode: 500);
+      }
+    });
+
+    router.post('/api/wallpaper', (Request request) async {
+      try {
+        final body = await _parseBodyMap(request);
+        final wallpaperUrl =
+            (body['url'] ?? body['wallpaper'] ?? '').toString().trim();
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('custom_wallpaper', wallpaperUrl);
+
+        return _json({'ok': true, 'customWallpaper': wallpaperUrl});
+      } catch (e) {
+        return Response.badRequest(body: 'Invalid wallpaper request: $e');
+      }
+    });
+
+    router.post('/api/send-text', (Request request) async {
+      try {
+        final body = await _parseBodyMap(request);
+        final text = (body['text'] ?? '').toString();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('remote_clipboard_text', text);
+        return _json({'ok': true, 'remoteText': text});
+      } catch (e) {
+        return Response.badRequest(body: 'Invalid text request: $e');
+      }
+    });
+
+    router.post('/api/update-check', (Request request) async {
+      final version = await _getCurrentVersionString();
+      if (version.isEmpty) {
+        return _json(
+          {
+            'ok': false,
+            'error':
+                'Could not detect installed app version. Pass currentVersion in /api/update-check.',
+          },
+          statusCode: 400,
+        );
+      }
+
+      String lastStatus = 'Triggered manual update check (cache bypassed).';
+      String? title;
+      String? notes;
+
+      await _updateService.checkForUpdates(
+        version,
+        forceRefresh: true,
+        onProgress: (progress, statusText, {releaseTitle, releaseNotes}) {
+          lastStatus = statusText;
+          title = releaseTitle ?? title;
+          notes = releaseNotes ?? notes;
+        },
       );
+
+      return _json({
+        'ok': true,
+        'currentVersion': version,
+        'bypassedCache': true,
+        'status': lastStatus,
+        'releaseTitle': title,
+        'releaseNotes': notes,
+      });
+    });
+
+    router.post('/api/sync-ui', (Request request) async {
+      await _syncWebUiFromGitHub();
+      return _json({'ok': true, 'synced': true});
     });
 
     router.get('/', (Request request) async {
@@ -66,34 +211,6 @@ class WebServerService {
         return Response.internalServerError(
           body: 'Error loading web root: $e',
         );
-      }
-    });
-
-    router.post('/api/wallpaper', (Request request) async {
-      try {
-        final payload = await request.readAsString();
-        String wallpaperUrl = '';
-
-        final contentType = request.headers['content-type'] ?? '';
-        if (contentType.contains('application/json') && payload.trim().isNotEmpty) {
-          final decoded = jsonDecode(payload);
-          if (decoded is Map<String, dynamic>) {
-            wallpaperUrl = (decoded['url'] ?? '').toString().trim();
-          }
-        } else {
-          final params = Uri.splitQueryString(payload);
-          wallpaperUrl = (params['url'] ?? '').trim();
-        }
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('custom_wallpaper', wallpaperUrl);
-
-        return Response.ok(
-          jsonEncode({'ok': true, 'customWallpaper': wallpaperUrl}),
-          headers: {'Content-Type': 'application/json; charset=utf-8'},
-        );
-      } catch (e) {
-        return Response.badRequest(body: 'Invalid wallpaper request: $e');
       }
     });
 
@@ -152,33 +269,100 @@ class WebServerService {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FluTV Remote</title>
   <style>
-    body { font-family: sans-serif; background: #121212; color: #fff; padding: 24px; max-width: 520px; margin: auto; }
-    input, button { width: 100%; padding: 12px; margin-top: 10px; border-radius: 8px; border: 0; font-size: 16px; }
-    input { background: #222; color: #fff; }
-    button { background: #2979ff; color: #fff; font-weight: bold; }
-    pre { background: #1b1b1b; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+    body { font-family: sans-serif; background: #121212; color: #fff; padding: 20px; max-width: 640px; margin: auto; }
+    input, button { padding: 12px; margin-top: 10px; border-radius: 8px; border: 0; font-size: 15px; }
+    input { width: 100%; box-sizing: border-box; background: #222; color: #fff; }
+    button { background: #2979ff; color: #fff; font-weight: bold; cursor: pointer; margin-right: 8px; }
+    .apps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .apps button { margin: 0; background: #252932; border: 1px solid #3a4050; }
+    pre { background: #1b1b1b; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; margin-top: 14px; }
   </style>
 </head>
 <body>
   <h2>FluTV Remote Control</h2>
+  <div>
+    <button onclick="manualUpdate()">Manual Update Check (Skip 30m Cache)</button>
+    <button onclick="refreshStatus()">Refresh Status</button>
+    <button onclick="loadApps()">Load Apps</button>
+  </div>
+
   <form id="wpForm">
     <label for="url">Custom Wallpaper URL or Path</label>
     <input id="url" name="url" type="text" placeholder="https://... or /storage/..." />
     <button type="submit">Update Wallpaper</button>
   </form>
+
+  <form id="textForm">
+    <label for="remoteText">Send Text / URL to TV</label>
+    <input id="remoteText" name="text" type="text" placeholder="Paste text or stream URL..." />
+    <button type="submit">Send to TV</button>
+  </form>
+
+  <h3>Installed Apps</h3>
+  <div id="apps" class="apps"></div>
+
   <pre id="status">Loading status...</pre>
+
   <script>
+    const statusEl = document.getElementById('status');
+    const show = (data) => statusEl.textContent = JSON.stringify(data, null, 2);
+
     async function refreshStatus() {
       const res = await fetch('/api/status');
-      document.getElementById('status').textContent = JSON.stringify(await res.json(), null, 2);
+      show(await res.json());
     }
+
+    async function manualUpdate() {
+      statusEl.textContent = 'Checking GitHub releases (bypassing cache)...';
+      const res = await fetch('/api/update-check', { method: 'POST' });
+      show(await res.json());
+    }
+
+    async function loadApps() {
+      const res = await fetch('/api/apps');
+      const data = await res.json();
+      const container = document.getElementById('apps');
+      container.innerHTML = '';
+      (data.apps || []).forEach(app => {
+        const btn = document.createElement('button');
+        btn.textContent = app.name;
+        btn.type = 'button';
+        btn.onclick = () => launchApp(app.packageName);
+        container.appendChild(btn);
+      });
+    }
+
+    async function launchApp(packageName) {
+      const res = await fetch('/api/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ packageName })
+      });
+      show(await res.json());
+    }
+
     document.getElementById('wpForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const body = new URLSearchParams({ url: document.getElementById('url').value });
-      await fetch('/api/wallpaper', { method: 'POST', body });
-      refreshStatus();
+      const res = await fetch('/api/wallpaper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: document.getElementById('url').value })
+      });
+      show(await res.json());
     });
+
+    document.getElementById('textForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/send-text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: document.getElementById('remoteText').value })
+      });
+      show(await res.json());
+    });
+
     refreshStatus();
+    loadApps();
   </script>
 </body>
 </html>

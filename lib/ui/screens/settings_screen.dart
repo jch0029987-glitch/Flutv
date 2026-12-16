@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/app_update_service.dart';
 
@@ -49,25 +50,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  Future<void> _manualUpdateCheck() async {
+  Future<void> _manualUpdateCheck({bool forceRefresh = true}) async {
     setState(() {
       _isCheckingUpdate = true;
       _progress = 0.0;
       _releaseTitle = '';
       _releaseNotes = '';
-      _statusMessage = 'Checking for updates...';
+      _statusMessage = forceRefresh
+          ? 'Checking GitHub updates (bypassing 30m cache)...'
+          : 'Checking for updates...';
     });
 
     try {
+      final info = await PackageInfo.fromPlatform();
+      final String currentVersion = info.buildNumber.isNotEmpty
+          ? '${info.version}+${info.buildNumber}'
+          : info.version;
+
       await _updateService.checkForUpdates(
-        '1.0.0+1',
+        currentVersion,
+        forceRefresh: forceRefresh,
         onProgress: (progress, statusText, {releaseTitle, releaseNotes}) {
           if (!mounted) return;
           setState(() {
             _progress = progress.clamp(0.0, 1.0);
             final int percent = (_progress * 100).toInt();
-            _statusMessage =
-                percent > 0 && _progress < 1.0 ? '$statusText ($percent%)' : statusText;
+            _statusMessage = percent > 0 && _progress < 1.0
+                ? '$statusText ($percent%)'
+                : statusText;
             if (releaseTitle != null && releaseTitle.isNotEmpty) {
               _releaseTitle = releaseTitle;
             }
@@ -122,8 +132,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _buildTvButton(
               label: _isCheckingUpdate
                   ? 'Processing Update...'
-                  : 'Check for GitHub Updates',
-              onPressed: _isCheckingUpdate ? null : _manualUpdateCheck,
+                  : 'Check for GitHub Updates (Bypass 30m Cache)',
+              onPressed: _isCheckingUpdate
+                  ? null
+                  : () => _manualUpdateCheck(forceRefresh: true),
             ),
             const SizedBox(height: 30),
             const Text(
