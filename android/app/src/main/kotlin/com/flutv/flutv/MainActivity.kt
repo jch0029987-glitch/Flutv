@@ -51,7 +51,7 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    private fun fetchInstalledApps(): List> {
+    private fun fetchInstalledApps() = run {
         val pm: PackageManager = packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -69,14 +69,15 @@ class MainActivity: FlutterActivity() {
             val bannerDrawable = resolveInfo.activityInfo.loadBanner(pm) ?: resolveInfo.loadIcon(pm)
             val base64Graphic = drawableToBase64(bannerDrawable)
 
-            val appMap = mapOf(
-                "name" to appName,
-                "packageName" to packageName,
-                "graphicBase64" to base64Graphic
+            appList.add(
+                mapOf(
+                    "name" to appName,
+                    "packageName" to packageName,
+                    "graphicBase64" to base64Graphic
+                )
             )
-            appList.add(appMap)
         }
-        return appList
+        appList
     }
 
     private fun launchApplication(packageName: String): Boolean {
