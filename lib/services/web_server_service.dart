@@ -45,7 +45,7 @@ class WebServerService {
 
   Future> _parseBodyMap(Request request) async {
     final payload = await request.readAsString();
-    if (payload.trim().isEmpty) return {};
+    if (payload.trim().isEmpty) return <String, dynamic>{};
 
     final contentType = request.headers['content-type'] ?? '';
     if (contentType.contains('application/json')) {
