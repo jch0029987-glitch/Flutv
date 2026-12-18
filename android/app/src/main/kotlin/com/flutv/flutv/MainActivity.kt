@@ -51,14 +51,14 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    private fun fetchInstalledApps(): List> {
+    private fun fetchInstalledApps(): List<Map<String, Any>> {
         val pm: PackageManager = packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
 
         val resolveInfos = pm.queryIntentActivities(intent, 0)
-        val appList = ArrayList>()
+        val appList = ArrayList<Map<String, Any>>()
 
         for (resolveInfo in resolveInfos) {
             val packageName = resolveInfo.activityInfo.packageName
